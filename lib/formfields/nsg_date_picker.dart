@@ -591,26 +591,32 @@ class NsgCalendarDatePickerState extends State<NsgCalendarDatePicker> {
   }
 }
 
-/// Компактные поля диапазона читают [NsgUserDate], а не локаль Material.
+/// Компактные поля диапазона после [NsgUserDate.install].
 ///
-/// Диалог остаётся на языке приложения. Страну в эту локаль не подставляем:
-/// регион уже лежит в [NsgUserDate.instance].
+/// Пока экземпляр в legacy, формат, разбор и подсказка остаются у Material,
+/// как у [GregorianCalendarDelegate]. После install компактный ввод читает
+/// [NsgUserDate]. Страну в локаль диалога не подставляем.
 class NsgUserDateCalendarDelegate extends GregorianCalendarDelegate {
   const NsgUserDateCalendarDelegate();
 
   @override
   String formatCompactDate(DateTime date, MaterialLocalizations localizations) {
+    if (NsgUserDate.instance.legacy) return super.formatCompactDate(date, localizations);
     return NsgUserDate.instance.formatDate(date);
   }
 
   @override
   DateTime? parseCompactDate(String? inputString, MaterialLocalizations localizations) {
+    if (NsgUserDate.instance.legacy) return super.parseCompactDate(inputString, localizations);
     if (inputString == null) return null;
     return NsgUserDate.instance.tryParseDate(inputString);
   }
 
   @override
-  String dateHelpText(MaterialLocalizations localizations) => NsgUserDate.instance.dateHint;
+  String dateHelpText(MaterialLocalizations localizations) {
+    if (NsgUserDate.instance.legacy) return super.dateHelpText(localizations);
+    return NsgUserDate.instance.dateHint;
+  }
 }
 
 /// Тема диапазонного календаря. Светлая схема Material оставляла
@@ -714,7 +720,7 @@ Future<DateTimeRange?> showNsgDateRangePicker({
         initialDateRange: initialDateRange,
         firstDate: firstDate,
         lastDate: lastDate,
-        calendarDelegate: const NsgUserDateCalendarDelegate(),
+        calendarDelegate: NsgUserDate.instance.legacy ? const GregorianCalendarDelegate() : const NsgUserDateCalendarDelegate(),
       ),
     ),
   );

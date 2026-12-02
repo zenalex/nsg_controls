@@ -31,7 +31,7 @@ void main() {
     );
   }
 
-  Future<({String opened, DateTimeRange? saved})> keyboard({
+  Future<({String opened, DateTimeRange? saved, String? hint})> keyboard({
     required WidgetTester tester,
     required DateTimeRange range,
     String? typed,
@@ -81,13 +81,20 @@ void main() {
     final locale = Localizations.localeOf(dialogContext);
     expect(locale.languageCode, 'en');
     expect(locale.countryCode, isNull);
-    expect(dialog.calendarDelegate, isA<NsgUserDateCalendarDelegate>());
+    if (NsgUserDate.instance.legacy) {
+      expect(dialog.calendarDelegate, isA<GregorianCalendarDelegate>());
+      expect(dialog.calendarDelegate, isNot(isA<NsgUserDateCalendarDelegate>()));
+    } else {
+      expect(dialog.calendarDelegate, isA<NsgUserDateCalendarDelegate>());
+    }
 
     await tester.tap(find.byTooltip('Switch to input'));
     await tester.pumpAndSettle();
 
     final start = find.byType(TextField).first;
-    final opened = tester.widget<TextField>(start).controller!.text;
+    final field = tester.widget<TextField>(start);
+    final opened = field.controller!.text;
+    final hint = field.decoration?.hintText;
     if (typed != null) {
       await tester.enterText(start, typed);
       await tester.pump();
@@ -96,7 +103,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'OK'));
       await tester.pumpAndSettle();
     }
-    return (opened: opened, saved: saved);
+    return (opened: opened, saved: saved, hint: hint);
   }
 
   test('en_GB 2/12/2026 — 2 декабря, ru не читает косую черту, en_US остаётся февралём', () {
@@ -113,12 +120,28 @@ void main() {
     expect(resolve('en', null).tryParseDate('2/12/2026'), isNull);
   });
 
+  testWidgets('без install en остаётся на Material: 12/1/2026 и 2/12/2026 — 12 февраля', (tester) async {
+    NsgUserDate.install(NsgUserDate.legacy());
+    expect(NsgUserDate.instance.legacy, isTrue);
+
+    final first = await keyboard(tester: tester, range: initial, typed: '2/12/2026');
+    expect(first.opened, '12/1/2026');
+    expect(first.opened, isNot('01.12.2026'));
+    expect(first.hint, 'mm/dd/yyyy');
+    expect(first.saved!.start, feb12);
+
+    final again = await keyboard(tester: tester, range: first.saved!, confirm: false);
+    expect(again.opened, '2/12/2026');
+    expect(again.hint, 'mm/dd/yyyy');
+  });
+
   testWidgets('en-GB: ввод 2/12/2026 сохраняет 2 декабря и снова открывается как 02/12/2026', (tester) async {
     NsgUserDate.install(resolve('en', 'GB'));
 
     final first = await keyboard(tester: tester, range: initial, typed: '2/12/2026');
     expect(first.opened, '01/12/2026');
     expect(first.opened, isNot('12/1/2026'));
+    expect(first.hint, '03/11/2026');
     expect(first.saved!.start, dec2);
     expect(first.saved!.start, isNot(feb12));
 
