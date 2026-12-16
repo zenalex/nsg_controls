@@ -30,6 +30,7 @@ export 'file_picker/nsg_file_picker_object.dart';
 export 'file_picker/nsg_file_picker_controller.dart';
 export 'file_picker/nsg_file_picker_gallery.dart';
 export 'file_picker/nsg_file_picker_provider.dart';
+export 'file_picker/nsg_upload_file.dart';
 export 'nsg_icons.dart';
 export 'nsg_color.dart';
 export 'dialog/nsg_future_progress_exception.dart';

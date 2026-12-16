@@ -183,6 +183,37 @@ NsgFilePicker(
 )
 ```
 
+#### Загрузка оригиналов частями
+
+Используйте `NsgFilePickerProvider.withUploadFile` для загрузки больших файлов.
+Колбэк получает имя, размер и доступ к содержимому. Выполните передачу внутри колбэка,
+пока файл доступен браузеру. Существующий пикер возвращает подготовленные фотографии
+и проверяет лимит файлов, которые целиком передаются приложению в виде массива байтов.
+
+```dart
+await const NsgFilePickerProvider(
+  allowedImageFormats: [],
+  allowedFileFormats: [],
+).withUploadFile((file) async {
+  final session = await api.startUpload(file.name, file.length);
+  await file.uploadParts(
+    startOffset: session.acknowledgedBytes,
+    sendPart: (offset, bytes) => api.sendPart(session.id, offset, bytes),
+    onProgress: updateUploadProgress,
+  );
+  return api.completeUpload(session.id);
+});
+```
+
+По умолчанию метод читает части по 8 МиБ. Серверный адаптер приложения
+выдаёт доступ к загрузке, подтверждает части и завершает операцию.
+При повторе передайте подтверждённое сервером смещение для того же файла.
+Обработчик отправки может повторить запрос с той же частью.
+
+На Android при запуске можно вызвать `recoverAndroidSelection`, если приложение
+восстановило черновик с ожидающим выбором фото или видео. Покажите восстановленные
+файлы в этом черновике перед отправкой.
+
 ## 🎨 Кастомизация
 
 ### Темы и стили
