@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data' show ByteBuffer;
 
 import 'package:dio/dio.dart' as dio;
 import 'package:file_picker/file_picker.dart';
@@ -10,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:nsg_controls/file_picker/nsg_file_picker_object.dart';
+import 'package:nsg_controls/file_picker/nsg_upload_file.dart';
 import 'package:nsg_controls/nsg_control_options.dart';
 import 'package:nsg_controls/widgets/nsg_error_widget.dart';
 import 'package:path/path.dart';
@@ -19,6 +22,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../dialog/nsg_future_progress_exception.dart';
 import '../helpers.dart';
+import '../nsg_progress_dialog.dart';
 
 class NsgFilePickerProvider {
   static List<String> globalAllowedImageFormats = const ['jpeg', 'jpg', 'gif', 'png', 'bmp'];
@@ -54,7 +58,7 @@ class NsgFilePickerProvider {
     if (typeFromPath != NsgFilePickerObjectType.unknown) {
       return typeFromPath;
     }
-    if (fileContent != null && fileContent.isNotEmpty && img.decodeImage(fileContent) != null) {
+    if (fileContent != null && fileContent.isNotEmpty && img.findDecoderForData(fileContent) != null) {
       return NsgFilePickerObjectType.image;
     }
     if (fallbackType != null && fallbackType != NsgFilePickerObjectType.unknown) {
@@ -106,15 +110,32 @@ class NsgFilePickerProvider {
     }
   }
 
+  String get _sizeLimitMessage =>
+      tranControls.file_size_exceeded((fileMaxSize / 1024).round().toString());
+
+  static Uint8List _resizeDesktopPhoto((Uint8List, int) input) =>
+      Helper.imageResize(bytes: input.$1, maxHeight: input.$2);
+
+  Future<Uint8List> _readWithinLimit(XFile element) async {
+    if (!ignoreMaxSize && await element.length() > fileMaxSize) {
+      throw FormatException(_sizeLimitMessage);
+    }
+    final content = await element.readAsBytes();
+    if (!ignoreMaxSize && content.length > fileMaxSize) {
+      throw FormatException(_sizeLimitMessage);
+    }
+    return content;
+  }
+
   Future<NsgFilePickerObject?> _createMobilePickerObject(XFile element, {required ESourceType sourceType}) async {
-    final fileContent = await element.readAsBytes();
+    final fileContent = await _readWithinLimit(element);
     final fileType = getMobileFileType(file: element, fileContent: fileContent, fallbackType: mobileSelectionType);
     final description = basenameWithoutExtension(element.path).isNotEmpty ? basenameWithoutExtension(element.path) : savePrefix;
 
     if (fileType == NsgFilePickerObjectType.image) {
       return NsgFilePickerObject(
         isNew: true,
-        image: Image.memory(fileContent),
+        image: Image.memory(fileContent, cacheWidth: math.max(1, imageMaxWidth.round())),
         description: description,
         fileType: fileType,
         fileContent: fileContent,
@@ -135,6 +156,78 @@ class NsgFilePickerProvider {
       );
     }
     return null;
+  }
+
+  Future<List<NsgFilePickerObject>> _prepareMobileSelection(
+    List<XFile> files, {
+    required ESourceType sourceType,
+  }) async {
+    final selected = <NsgFilePickerObject>[];
+    try {
+      for (final file in files) {
+        final item = await _createMobilePickerObject(file, sourceType: sourceType);
+        if (item == null) throw FormatException(tranControls.unsupported_format);
+        selected.add(item);
+      }
+      return selected;
+    } catch (error) {
+      await _showPickerError(error is FormatException ? error.message : error.toString());
+      return [];
+    }
+  }
+
+  /// Call during Android startup when the app has a pending media draft.
+  /// The app must restore that draft and let the user review the recovered files.
+  Future<List<XFile>> recoverAndroidSelection() async {
+    if (kIsWeb || !Platform.isAndroid) return [];
+    final result = await ImagePicker().retrieveLostData();
+    final error = result.exception;
+    if (error != null) throw error;
+    return result.files ?? [];
+  }
+
+  /// Selects one original for a binary/chunked upload. Complete the operation
+  /// inside [useFile] so the browser can release the selected Blob on exit.
+  Future<T?> withUploadFile<T>(
+    Future<T> Function(NsgUploadFile selected) useFile, {
+    int? maxBytes,
+  }) async {
+    if (maxBytes != null && maxBytes <= 0) {
+      throw ArgumentError.value(maxBytes, 'maxBytes');
+    }
+    final extensions = [...allowedImageFormats, ...allowedVideoFormats, ...allowedFileFormats];
+    if (extensions.isEmpty) return null;
+    final file.XFile? selected;
+    if (kIsWeb) {
+      selected = await file.openFile(
+        acceptedTypeGroups: [file.XTypeGroup(extensions: extensions)],
+      );
+    } else {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: extensions,
+        withData: false,
+      );
+      selected = result?.xFiles.single;
+    }
+    if (selected == null) return null;
+    NsgUploadFile? upload;
+    try {
+      final ext = extension(selected.name).replaceFirst('.', '').toLowerCase();
+      if (!extensions.any((value) => value.toLowerCase() == ext)) {
+        throw FormatException(tranControls.unsupported_format);
+      }
+      upload = await NsgUploadFile.fromFile(selected);
+      if (maxBytes != null && upload.length > maxBytes) {
+        throw FormatException(
+          tranControls.file_size_exceeded((maxBytes / 1024).round().toString()),
+        );
+      }
+      return await useFile(upload);
+    } finally {
+      upload?.close();
+      if (kIsWeb) html.Url.revokeObjectUrl(selected.path);
+    }
   }
 
   Future<List<NsgFilePickerObject>> autoSelectPicker({bool oneFile = false, ESourceType eSourceType = ESourceType.auto, BuildContext? mainContext}) async {
@@ -172,60 +265,14 @@ class NsgFilePickerProvider {
     List<NsgFilePickerObject> objectsList = [];
     String? error;
     if (kIsWeb) {
-      /* ----------------------------------------------- Галерея в браузере ----------------------------------------------- */
-      FilePickerResult? result;
-      await nsgFutureProgressAndException(
-        func: () async {
-          result = await FilePicker.platform.pickFiles(
-            type: FileType.custom,
-            allowedExtensions: [...allowedFileFormats, ...allowedImageFormats, ...allowedVideoFormats],
-            allowMultiple: !oneFile,
-          );
-        },
-      );
-
-      if (result != null) {
-        for (var element in result!.files) {
-          Uint8List? fileBytes = element.bytes;
-          String fileName = element.name;
-          var fileType = getFileTypeByPath(fileName);
-          if (fileType == NsgFilePickerObjectType.image) {
-            Uint8List? resizedBytes;
-            try {
-              resizedBytes = Helper.imageResize(bytes: element.bytes!, maxHeight: imageMaxHeight.toInt());
-            } catch (_) {
-              error = '$fileName - ${tranControls.unsupported_format}';
-              continue;
-            }
-            fileBytes = resizedBytes;
-            objectsList.add(
-              NsgFilePickerObject(
-                isNew: true,
-                image: Image.memory(fileBytes),
-                fileContent: fileBytes,
-                description: basenameWithoutExtension(fileName),
-                fileType: fileType,
-                filePath: fileName,
-              ),
-            );
-          } else if (fileType != NsgFilePickerObjectType.unknown) {
-            objectsList.add(
-              NsgFilePickerObject(
-                isNew: true,
-                file: File(fileBytes.toString()),
-                fileContent: fileBytes,
-                image: null,
-                description: basenameWithoutExtension(fileName),
-                fileType: fileType,
-                filePath: fileName,
-              ),
-            );
-          } else {
-            error = '${fileType.toString().toUpperCase()} - ${tranControls.unsupported_format}';
-          }
-        }
+      try {
+        return await _pickWebFiles(oneFile: oneFile);
+      } catch (error) {
+        await _showPickerError(error is FormatException ? error.message : error.toString());
+        return [];
       }
-    } else if (GetPlatform.isWindows || GetPlatform.isLinux) {
+    }
+    if (GetPlatform.isWindows || GetPlatform.isLinux) {
       /* --------------------------------------------- Галерея Windows и Linux -------------------------------------------- */
 
       FilePickerResult? result;
@@ -244,7 +291,12 @@ class NsgFilePickerProvider {
           var fileType = getFileTypeByPath(element.name);
           Uint8List? fileContent;
           if (element.path != null) {
-            fileContent = await File(element.path!).readAsBytes();
+            try {
+              fileContent = await _readWithinLimit(XFile(element.path!));
+            } on FormatException catch (ex) {
+              error = ex.message;
+              continue;
+            }
           }
 
           if (!GetPlatform.isLinux) {
@@ -322,7 +374,13 @@ class NsgFilePickerProvider {
         }
         for (var element in result) {
           var fileType = getFileTypeByPath(element.path);
-          var fileContent = await element.readAsBytes();
+          final Uint8List fileContent;
+          try {
+            fileContent = await _readWithinLimit(element);
+          } on FormatException catch (ex) {
+            error = ex.message;
+            continue;
+          }
           if (fileType == NsgFilePickerObjectType.image) {
             objectsList.add(
               NsgFilePickerObject(
@@ -382,19 +440,10 @@ class NsgFilePickerProvider {
         return [];
       }
 
-      /// Если стоит ограничение на 1 файл
-      if (oneFile) {
-        if (result.isNotEmpty) result = [result[0]];
-        objectsList.clear();
-      }
-      for (var element in result) {
-        final pickerObject = await _createMobilePickerObject(element, sourceType: ESourceType.gallery);
-        if (pickerObject != null) {
-          objectsList.add(pickerObject);
-        } else {
-          error = tranControls.unsupported_format;
-        }
-      }
+      return _prepareMobileSelection(
+        oneFile ? result.take(1).toList() : result,
+        sourceType: ESourceType.gallery,
+      );
     }
 
     if (error == null) {
@@ -405,8 +454,115 @@ class NsgFilePickerProvider {
     }
   }
 
+  Future<List<NsgFilePickerObject>> _pickWebFiles({
+    required bool oneFile,
+  }) async {
+    final extensions = [
+      ...allowedImageFormats,
+      ...allowedVideoFormats,
+      ...allowedFileFormats,
+    ];
+    if (extensions.isEmpty) return [];
+    final type = file.XTypeGroup(extensions: extensions);
+    final files = oneFile
+        ? [
+            await file.openFile(acceptedTypeGroups: [type]),
+          ].nonNulls.toList()
+        : await file.openFiles(acceptedTypeGroups: [type]);
+    if (files.isEmpty) return [];
+    final progress = NsgProgressDialog();
+    try {
+      progress.show();
+      return [
+        for (final selected in files)
+          await prepareWebFile(selected, allowedExtensions: extensions),
+      ];
+    } finally {
+      progress.hide();
+      for (final selected in files) {
+        html.Url.revokeObjectUrl(selected.path);
+      }
+    }
+  }
+
+  @visibleForTesting
+  Future<NsgFilePickerObject> prepareWebFile(
+    file.XFile selected, {
+    required List<String> allowedExtensions,
+  }) async {
+    final name = selected.name;
+    final ext = extension(name).replaceFirst('.', '').toLowerCase();
+    final type = getFileTypeByExtension(ext);
+    if (!allowedExtensions.any((value) => value.toLowerCase() == ext) ||
+        type == NsgFilePickerObjectType.unknown) {
+      throw FormatException('$name - ${tranControls.unsupported_format}');
+    }
+
+    final isImage = type == NsgFilePickerObjectType.image;
+    final Uint8List bytes;
+    if (isImage) {
+      try {
+        bytes = await _resizeWebImage(selected);
+      } catch (_) {
+        throw FormatException('$name - ${tranControls.unsupported_format}');
+      }
+    } else {
+      bytes = await _readWithinLimit(selected);
+    }
+    if (isImage && !ignoreMaxSize && bytes.length > fileMaxSize) {
+      throw FormatException(_sizeLimitMessage);
+    }
+
+    return NsgFilePickerObject(
+      isNew: true,
+      image: isImage ? Image.memory(bytes) : null,
+      description: basenameWithoutExtension(name),
+      fileType: type,
+      filePath: name,
+      fileContent: bytes,
+    );
+  }
+
+  Future<Uint8List> _resizeWebImage(file.XFile selected) async {
+    final image = html.ImageElement()..src = selected.path;
+    await image.decode();
+    // The universal_html fallback declares these dimensions nullable.
+    // ignore: unnecessary_nullable_for_final_variable_declarations
+    final int? width = image.naturalWidth;
+    // ignore: unnecessary_nullable_for_final_variable_declarations
+    final int? height = image.naturalHeight;
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      throw StateError('Invalid image dimensions');
+    }
+    final scale = math.min(
+      1.0,
+      math.min(imageMaxWidth / width, imageMaxHeight / height),
+    );
+    final targetWidth = math.max(1, (width * scale).round());
+    final targetHeight = math.max(1, (height * scale).round());
+    final canvas = html.CanvasElement(
+      width: targetWidth,
+      height: targetHeight,
+    );
+    canvas.context2D.drawImageScaled(image, 0, 0, targetWidth, targetHeight);
+    final isPng = Helper.isPng(await selected.openRead(0, 8).first);
+    final blob = await canvas.toBlob(
+      isPng ? 'image/png' : 'image/jpeg',
+      imageQuality / 100,
+    );
+    final reader = html.FileReader();
+    final read = reader.onLoadEnd.first;
+    reader.readAsArrayBuffer(blob);
+    await read;
+    final result = reader.result;
+    if (result is ByteBuffer) return result.asUint8List();
+    if (result is Uint8List) return result;
+    throw StateError('Cannot read prepared image');
+  }
+
   /// Pick an image
   Future<List<NsgFilePickerObject>> pickFile({bool oneFile = false}) async {
+    if (kIsWeb) return _pickWebFiles(oneFile: oneFile);
     String? error;
     List<NsgFilePickerObject> objectsList = [];
     FilePickerResult? result;
@@ -422,64 +578,32 @@ class NsgFilePickerProvider {
     if (result != null) {
       for (var element in result!.files) {
         var fileType = getFileTypeByPath(element.name);
+        final resizePhoto = GetPlatform.isWindows && fileType == NsgFilePickerObjectType.image;
+        if (!resizePhoto && !ignoreMaxSize && element.size > fileMaxSize) {
+          error = _sizeLimitMessage;
+          continue;
+        }
 
-        /* ------------------------------------------------------------------- ЕСЛИ ВЕБ ------------------------------------------------------------------- */
-        if (kIsWeb) {
-          try {
-            final resized = Helper.imageResize(bytes: element.bytes!, maxHeight: imageMaxHeight.toInt(), maxWidth: imageMaxWidth.toInt());
-            element.bytes!.clear();
-            element.bytes!.addAll(resized);
-          } catch (_) {
-            error = '${element.name} - ${tranControls.unsupported_format}';
-            continue;
-          }
-          var file = File(element.bytes.toString());
-          if (!ignoreMaxSize && (await file.length()) > fileMaxSize) {
-            error = tranControls.file_size_exceeded((fileMaxSize / 1024).toString());
-          }
-          if (fileType == NsgFilePickerObjectType.image) {
-            objectsList.add(
-              NsgFilePickerObject(
-                isNew: true,
-                image: Image.network(element.path.toString()),
-                description: basenameWithoutExtension(element.name),
-                fileType: fileType,
-                filePath: '',
-              ),
-            );
-          } else if (fileType != NsgFilePickerObjectType.unknown) {
-            objectsList.add(
-              NsgFilePickerObject(
-                isNew: true,
-                file: File(element.bytes!.toString()),
-                image: null,
-                description: basenameWithoutExtension(element.bytes.toString()),
-                fileType: fileType,
-                filePath: '',
-              ),
-            );
-          } else {
-            error = '${fileType.toString().toUpperCase()} - ${tranControls.unsupported_format}';
-          }
-          /* ----------------------------------------------------------------- Если WINDOWS ----------------------------------------------------------------- */
-        } else if (GetPlatform.isWindows) {
+        if (GetPlatform.isWindows) {
           if (element.path != null) {
             var file = File(element.path!);
-            var asBytes = await file.readAsBytes();
-            if (fileType == NsgFilePickerObjectType.image) {
+            Uint8List asBytes;
+            if (resizePhoto) {
               try {
-                asBytes = Helper.imageResize(bytes: asBytes, maxHeight: imageMaxHeight.toInt());
+                asBytes = await compute(
+                  _resizeDesktopPhoto,
+                  (await file.readAsBytes(), imageMaxHeight.toInt()),
+                );
               } catch (_) {
                 error = '${element.name} - ${tranControls.unsupported_format}';
                 continue;
               }
               if (!ignoreMaxSize && (asBytes.length) > fileMaxSize) {
-                error = tranControls.file_size_exceeded((fileMaxSize / 1024).toString());
+                error = _sizeLimitMessage;
+                continue;
               }
             } else {
-              if (!ignoreMaxSize && (await file.length()) > fileMaxSize) {
-                error = tranControls.file_size_exceeded((fileMaxSize / 1024).toString());
-              }
+              asBytes = await _readWithinLimit(XFile(file.path));
             }
             if (fileType == NsgFilePickerObjectType.image) {
               objectsList.add(
@@ -515,7 +639,7 @@ class NsgFilePickerProvider {
         if (GetPlatform.isLinux || GetPlatform.isMacOS || GetPlatform.isAndroid || GetPlatform.isIOS) {
           Uint8List? fileContent;
           if (element.path != null) {
-            fileContent = await File(element.path!).readAsBytes();
+            fileContent = await _readWithinLimit(XFile(element.path!));
           }
           if (fileType == NsgFilePickerObjectType.image) {
             objectsList.add(
@@ -556,9 +680,6 @@ class NsgFilePickerProvider {
 
   /// Capture a photo
   Future<List<NsgFilePickerObject>> cameraImage({bool oneFile = false}) async {
-    List<NsgFilePickerObject> objectsList = [];
-    String? error;
-
     List<XFile> result = [];
 
     try {
@@ -580,26 +701,10 @@ class NsgFilePickerProvider {
       return [];
     }
 
-    /// Если стоит ограничение на 1 файл
-    if (oneFile) {
-      if (result.isNotEmpty) result = [result[0]];
-      objectsList.clear();
-    }
-    for (var element in result) {
-      final pickerObject = await _createMobilePickerObject(element, sourceType: ESourceType.camera);
-      if (pickerObject != null) {
-        objectsList.add(pickerObject);
-      } else {
-        error = tranControls.unsupported_format;
-      }
-    }
-
-    if (error == null) {
-      return (objectsList);
-    } else {
-      await _showPickerError(error);
-      return [];
-    }
+    return _prepareMobileSelection(
+      oneFile ? result.take(1).toList() : result,
+      sourceType: ESourceType.camera,
+    );
   }
 
   Future saveFile(NsgFilePickerObject fileObject, {String? customFileName, String? customPrefix}) async {
