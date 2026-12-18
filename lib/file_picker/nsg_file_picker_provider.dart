@@ -230,9 +230,14 @@ class NsgFilePickerProvider {
     }
   }
 
-  Future<List<NsgFilePickerObject>> autoSelectPicker({bool oneFile = false, ESourceType eSourceType = ESourceType.auto, BuildContext? mainContext}) async {
+  /// On web, [selectedWebFile] supplies a file already chosen by the user.
+  /// The caller owns its browser URL and releases it after this call completes.
+  Future<List<NsgFilePickerObject>> autoSelectPicker({bool oneFile = false, ESourceType eSourceType = ESourceType.auto, BuildContext? mainContext, file.XFile? selectedWebFile}) async {
     /* ------------------------------------------------------------------- Если Веб ------------------------------------------------------------------- */
     if (kIsWeb) {
+      if (selectedWebFile != null) {
+        return _selectWebFilesWithErrorDialog(oneFile: true, selectedWebFile: selectedWebFile);
+      }
       return galleryImage(oneFile: oneFile);
       /* ------------------------------------------------------------ Если Windows или MacOs ------------------------------------------------------------ */
     } else if (GetPlatform.isWindows || GetPlatform.isMacOS) {
@@ -265,12 +270,7 @@ class NsgFilePickerProvider {
     List<NsgFilePickerObject> objectsList = [];
     String? error;
     if (kIsWeb) {
-      try {
-        return await _pickWebFiles(oneFile: oneFile);
-      } catch (error) {
-        await _showPickerError(error is FormatException ? error.message : error.toString());
-        return [];
-      }
+      return _selectWebFilesWithErrorDialog(oneFile: oneFile);
     }
     if (GetPlatform.isWindows || GetPlatform.isLinux) {
       /* --------------------------------------------- Галерея Windows и Linux -------------------------------------------- */
@@ -454,8 +454,21 @@ class NsgFilePickerProvider {
     }
   }
 
+  Future<List<NsgFilePickerObject>> _selectWebFilesWithErrorDialog({
+    required bool oneFile,
+    file.XFile? selectedWebFile,
+  }) async {
+    try {
+      return await _pickWebFiles(oneFile: oneFile, selectedWebFile: selectedWebFile);
+    } catch (error) {
+      await _showPickerError(error is FormatException ? error.message : error.toString());
+      return [];
+    }
+  }
+
   Future<List<NsgFilePickerObject>> _pickWebFiles({
     required bool oneFile,
+    file.XFile? selectedWebFile,
   }) async {
     final extensions = [
       ...allowedImageFormats,
@@ -464,7 +477,9 @@ class NsgFilePickerProvider {
     ];
     if (extensions.isEmpty) return [];
     final type = file.XTypeGroup(extensions: extensions);
-    final files = oneFile
+    final files = selectedWebFile != null
+        ? [selectedWebFile]
+        : oneFile
         ? [
             await file.openFile(acceptedTypeGroups: [type]),
           ].nonNulls.toList()
@@ -479,8 +494,10 @@ class NsgFilePickerProvider {
       ];
     } finally {
       progress.hide();
-      for (final selected in files) {
-        html.Url.revokeObjectUrl(selected.path);
+      if (selectedWebFile == null) {
+        for (final selected in files) {
+          html.Url.revokeObjectUrl(selected.path);
+        }
       }
     }
   }

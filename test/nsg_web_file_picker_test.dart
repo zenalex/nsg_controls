@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -83,5 +84,33 @@ void main() {
       expect(decoded.getPixel(800, 100).a, 0);
     },
     testOn: 'browser',
+  );
+
+  testWidgets(
+    'prepares externally selected PNG and JPEG through the web picker without releasing the URL',
+    (tester) async {
+      await tester.pumpWidget(const GetMaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        final canvas = html.CanvasElement(width: 16, height: 12);
+        const picker = NsgFilePickerProvider();
+        for (final extension in ['png', 'jpeg']) {
+          final blob = await canvas.toBlob('image/$extension');
+          final url = html.Url.createObjectUrlFromBlob(blob);
+          try {
+            final file = XFile(url, name: 'logo.$extension', length: blob.size);
+            final selected = await picker.autoSelectPicker(
+              selectedWebFile: file,
+            );
+            expect(selected.single.fileType, NsgFilePickerObjectType.image);
+            expect(img.decodeImage(selected.single.fileContent!)!.width, 16);
+            expect(await file.readAsBytes(), isNotEmpty);
+          } finally {
+            html.Url.revokeObjectUrl(url);
+          }
+        }
+      });
+    },
+    skip: !kIsWeb,
   );
 }
