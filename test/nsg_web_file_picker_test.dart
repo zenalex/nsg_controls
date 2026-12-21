@@ -99,9 +99,7 @@ void main() {
           final url = html.Url.createObjectUrlFromBlob(blob);
           try {
             final file = XFile(url, name: 'logo.$extension', length: blob.size);
-            final selected = await picker.autoSelectPicker(
-              selectedWebFile: file,
-            );
+            final selected = await picker.prepareSelectedWebFile(file);
             expect(selected.single.fileType, NsgFilePickerObjectType.image);
             expect(img.decodeImage(selected.single.fileContent!)!.width, 16);
             expect(await file.readAsBytes(), isNotEmpty);

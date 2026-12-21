@@ -230,14 +230,9 @@ class NsgFilePickerProvider {
     }
   }
 
-  /// On web, [selectedWebFile] supplies a file already chosen by the user.
-  /// The caller owns its browser URL and releases it after this call completes.
-  Future<List<NsgFilePickerObject>> autoSelectPicker({bool oneFile = false, ESourceType eSourceType = ESourceType.auto, BuildContext? mainContext, file.XFile? selectedWebFile}) async {
+  Future<List<NsgFilePickerObject>> autoSelectPicker({bool oneFile = false, ESourceType eSourceType = ESourceType.auto, BuildContext? mainContext}) async {
     /* ------------------------------------------------------------------- Если Веб ------------------------------------------------------------------- */
     if (kIsWeb) {
-      if (selectedWebFile != null) {
-        return _selectWebFilesWithErrorDialog(oneFile: true, selectedWebFile: selectedWebFile);
-      }
       return galleryImage(oneFile: oneFile);
       /* ------------------------------------------------------------ Если Windows или MacOs ------------------------------------------------------------ */
     } else if (GetPlatform.isWindows || GetPlatform.isMacOS) {
@@ -847,6 +842,17 @@ class NsgFilePickerProvider {
       );
     }
     return eSourceType;
+  }
+}
+
+extension NsgWebFileSelection on NsgFilePickerProvider {
+  /// Prepares a file already selected by the user on web.
+  /// The caller owns its browser URL and releases it after this call completes.
+  Future<List<NsgFilePickerObject>> prepareSelectedWebFile(file.XFile selected) {
+    if (!kIsWeb) {
+      throw UnsupportedError('Preparing a preselected web file requires web');
+    }
+    return _selectWebFilesWithErrorDialog(oneFile: true, selectedWebFile: selected);
   }
 }
 
