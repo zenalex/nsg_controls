@@ -90,5 +90,7 @@
   "period_begin_must_be_before_end": "Начало периода должно быть раньше конца периода",
   "arbitrary_period": "Произвольный период",
   "start": "Начало",
-  "end": "Конец"
+  "end": "Конец",
+  "show_password": "Показать пароль",
+  "hide_password": "Скрыть пароль"
 }

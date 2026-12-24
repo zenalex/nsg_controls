@@ -652,6 +652,18 @@ abstract class NsgControlsLocalizations {
   /// In ru, this message translates to:
   /// **'Конец'**
   String get end;
+
+  /// No description provided for @show_password.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать пароль'**
+  String get show_password;
+
+  /// No description provided for @hide_password.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скрыть пароль'**
+  String get hide_password;
 }
 
 class _NsgControlsLocalizationsDelegate
