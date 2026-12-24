@@ -90,5 +90,7 @@
   "period_begin_must_be_before_end": "The start of the period must be before the end of the period",
   "arbitrary_period": "Arbitrary period",
   "start": "Start",
-  "end": "End"
+  "end": "End",
+  "show_password": "Show password",
+  "hide_password": "Hide password"
 }

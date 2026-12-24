@@ -9,6 +9,7 @@ import 'package:get/get.dart';
 import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
 import 'package:nsg_controls/formfields/nsg_position_boolBox.dart';
 import 'package:nsg_controls/formfields/nsg_switch_horizontal.dart';
+import 'package:nsg_controls/helpers.dart';
 import 'package:nsg_controls/nsg_controls.dart';
 import 'package:nsg_data/controllers/nsg_controller_regime.dart';
 import 'package:flutter_multi_formatter/flutter_multi_formatter.dart';
@@ -199,6 +200,15 @@ class NsgInput extends StatefulWidget {
   ///Режим автозамены. Вкл/Выкл
   final bool autocorrect;
 
+  /// Поле пароля: текст скрыт, справа кнопка «показать/скрыть». Поле всегда
+  /// однострочное, автозамена и подсказки клавиатуры выключены, кнопки очистки
+  /// нет, [suffixIcon] не показывается.
+  final bool password;
+
+  /// Подсказки менеджеру паролей и автозаполнению, например
+  /// [AutofillHints.newPassword].
+  final Iterable<String>? autofillHints;
+
   const NsgInput({
     super.key,
     this.countryCodes,
@@ -272,6 +282,8 @@ class NsgInput extends StatefulWidget {
     this.getRequestFilter,
     this.textCapitalization = TextCapitalization.none,
     this.autocorrect = true,
+    this.password = false,
+    this.autofillHints,
   });
 
   @override
@@ -335,6 +347,9 @@ class _NsgInputState extends State<NsgInput> {
   bool _ignoreChange = false;
   final GlobalKey _enumAnchorKey = GlobalKey();
   bool _enumDropdownOpen = false;
+  static const double _passwordButtonWidth = 40;
+  bool _passwordVisible = false;
+  bool get _showDeleteIcon => widget.showDeleteIcon && !widget.password;
 
   bool _isNullOrEmptyDate(dynamic value) {
     return value is! DateTime || NsgDateHelper.isEmptyDate(value);
@@ -509,6 +524,11 @@ class _NsgInputState extends State<NsgInput> {
   @override
   void didUpdateWidget(NsgInput oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Открытый пароль относится только к тому значению, для которого нажали
+    // «показать».
+    if (!identical(oldWidget.dataItem, widget.dataItem) || oldWidget.fieldName != widget.fieldName) {
+      _passwordVisible = false;
+    }
     _syncWidgetConfiguration();
   }
 
@@ -675,8 +695,11 @@ class _NsgInputState extends State<NsgInput> {
                                   style: widget.textStyle ?? TextStyle(color: textColor, fontSize: fontSize),
                                 )
                               : TextFormField(
-                                  textCapitalization: widget.textCapitalization,
-                                  autocorrect: widget.autocorrect,
+                                  textCapitalization: widget.password ? TextCapitalization.none : widget.textCapitalization,
+                                  autocorrect: widget.autocorrect && !widget.password,
+                                  enableSuggestions: !widget.password,
+                                  obscureText: widget.password && !_passwordVisible,
+                                  autofillHints: widget.autofillHints,
                                   controller: textController,
                                   inputFormatters: widget.maskType == NsgInputMaskType.phone
                                       ? [phoneFormatter]
@@ -686,18 +709,18 @@ class _NsgInputState extends State<NsgInput> {
                                   maxLength: maxLength,
                                   autofocus: widget.autofocus,
                                   focusNode: focus,
-                                  maxLines: widget.maxLines,
-                                  minLines: widget.minLines,
+                                  maxLines: widget.password ? 1 : widget.maxLines,
+                                  minLines: widget.password ? 1 : widget.minLines,
                                   textInputAction: keyboard == TextInputType.multiline ? TextInputAction.newline : TextInputAction.next,
                                   keyboardType: keyboard,
                                   cursorColor: ControlOptions.instance.colorText,
                                   decoration: InputDecoration(
-                                    suffixIcon: widget.suffixIcon,
+                                    suffixIcon: widget.password ? null : widget.suffixIcon,
                                     floatingLabelBehavior: widget.floatingLabelBehavior,
                                     //label: widget.labelWidget,
                                     prefix: prefix(),
                                     counterText: "",
-                                    contentPadding: getContentPadding(),
+                                    contentPadding: widget.password ? _passwordPadding() : getContentPadding(),
                                     isDense: widget.isDense ?? true,
                                     filled: widget.filled ?? nsgtheme.nsgInputFilled,
                                     fillColor: widget.filledColor ?? nsgtheme.nsgInputColorFilled,
@@ -878,7 +901,7 @@ class _NsgInputState extends State<NsgInput> {
             EdgeInsets.fromLTRB(
               0,
               4,
-              !widget.showDeleteIcon
+              !_showDeleteIcon
                   ? 0
                   : useSelectionController
                   ? -15
@@ -889,6 +912,12 @@ class _NsgInputState extends State<NsgInput> {
           .resolve(TextDirection.ltr);
       return padding;
     }
+  }
+
+  /// Место справа под кнопку «показать».
+  EdgeInsets _passwordPadding() {
+    final padding = getContentPadding();
+    return padding.right < _passwordButtonWidth ? padding.copyWith(right: _passwordButtonWidth) : padding;
   }
 
   EdgeInsets getContentPaddingPhoneCode() {
@@ -943,6 +972,15 @@ class _NsgInputState extends State<NsgInput> {
     }
   }
 
+  Widget _passwordButton(Color color) => IconButton(
+    tooltip: nsgControlsText(context, (l) => _passwordVisible ? l.hide_password : l.show_password),
+    onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(),
+    style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+    icon: Icon(_passwordVisible ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20, color: color),
+  );
+
   /// Оборачиваем Stack и добавляем иконку "очистить поле"
   ///
   /// Stack строится всегда — форма дерева не должна зависеть от того, пустое
@@ -953,7 +991,17 @@ class _NsgInputState extends State<NsgInput> {
       alignment: Alignment.centerRight,
       children: [
         child,
-        if (showIcon && !_disabled && widget.showDeleteIcon)
+        // Поверх поля, а не в suffixIcon: там кнопка делала поле выше соседних.
+        // TextFieldTapRegion: нажатие мышью не снимает фокус с поля.
+        if (widget.password)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: _passwordButtonWidth,
+            child: TextFieldTapRegion(child: _passwordButton(clearColor ?? nsgtheme.nsginputCloseIconColor)),
+          ),
+        if (showIcon && !_disabled && _showDeleteIcon)
           MouseRegion(
             cursor: SystemMouseCursors.click,
             child: GestureDetector(
