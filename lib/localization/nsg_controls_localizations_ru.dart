@@ -299,4 +299,10 @@ class NsgControlsLocalizationsRu extends NsgControlsLocalizations {
 
   @override
   String get end => 'Конец';
+
+  @override
+  String get show_password => 'Показать пароль';
+
+  @override
+  String get hide_password => 'Скрыть пароль';
 }

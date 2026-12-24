@@ -297,4 +297,10 @@ class NsgControlsLocalizationsEn extends NsgControlsLocalizations {
 
   @override
   String get end => 'End';
+
+  @override
+  String get show_password => 'Show password';
+
+  @override
+  String get hide_password => 'Hide password';
 }
