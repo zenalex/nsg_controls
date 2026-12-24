@@ -1216,6 +1216,7 @@ class _NsgInputState extends State<NsgInput> {
                     width: 300,
                     onConfirm: () {
                       countItem = widget.dynamicList.indexOf(selectedElement);
+                      if (countItem < 0) return;
                       textController.text = widget.dynamicList[countItem].toString();
                       widget.dataItem.setFieldValue(widget.fieldName, widget.dynamicList[countItem]);
                       _notifierAll.value++;
@@ -1246,6 +1247,7 @@ class _NsgInputState extends State<NsgInput> {
                     width: 300,
                     onConfirm: () {
                       countItem = widget.dynamicList.indexOf(selectedElement);
+                      if (countItem < 0) return;
                       textController.text = widget.dynamicList[countItem].toString();
                       widget.dataItem.setFieldValue(widget.fieldName, widget.dynamicList[countItem]);
                       if (widget.onEditingComplete != null) {
