@@ -275,6 +275,7 @@ class _NsgFilterChipsState extends State<NsgFilterChips> {
       if (widget.selectionTransition != null && widget.selectionPage != null) {
         Get.to(
           widget.selectionPage!,
+          routeName: widget.selectionForm,
           transition: widget.selectionTransition,
         );
       } else {
