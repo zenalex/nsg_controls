@@ -28,9 +28,13 @@ class NsgMainFormController extends NsgDataController<NsgDataItem> with NsgDataU
     dataType = itemType;
   }
 
+  // Explicit names: GetX 5 builds a route name from the page's runtimeType, and in a
+  // release web build that name may contain ':' and be parsed as a path parameter.
+  static String _routeName(String page, String tag) => '/$page/${Uri.encodeComponent(tag)}';
+
   static Future<dynamic> openObjectTypeSelectPage() async {
     ControlsRoutes.initRegistry();
-    await Get.to(() => NsgObjectTypeSelect());
+    await Get.to(() => NsgObjectTypeSelect(), routeName: '/nsg-object-type-select');
   }
 
   static Future<dynamic> openItemsListDefaultPage(Type type, {bool withRefreshData = true, NsgDataRequestParams? filter}) async {
@@ -49,7 +53,7 @@ class NsgMainFormController extends NsgDataController<NsgDataItem> with NsgDataU
     if (withRefreshData) {
       NsgMainFormController.getTypeDefaultController(type)!.refreshData(filter: filter);
     }
-    await Get.to(() => reg!.l());
+    await Get.to(() => reg!.l(), routeName: _routeName('nsg-items', tag));
   }
 
   static Future<dynamic> openItemDefaultPage(NsgDataItem item, {bool withRefreshData = true, List<String>? referenceList}) async {
@@ -67,7 +71,7 @@ class NsgMainFormController extends NsgDataController<NsgDataItem> with NsgDataU
     if (withRefreshData) {
       NsgMainFormController.getTypeDefaultController(item.runtimeType)!.refreshItem(item, referenceList);
     }
-    await Get.to(() => reg!.p());
+    await Get.to(() => reg!.p(), routeName: _routeName('nsg-item', tag));
   }
 
   static NsgMainFormController? getItemDefaultController(NsgDataItem item) => getTypeDefaultController(item.runtimeType);
