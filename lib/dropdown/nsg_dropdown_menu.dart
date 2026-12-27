@@ -14,7 +14,40 @@ class NsgDropdownMenu {
     this.listController,
   });
   OverlayEntry? entry;
+
+  static final _shown = <(NsgDropdownMenu, OverlayEntry)>[];
+
+  /// Closes the topmost open menu; false when none is open.
+  ///
+  /// The menu is an overlay entry, not a route, so the system Back button
+  /// cannot see it: the host app asks here before popping a page.
+  static bool closeTop() {
+    if (_shown.isEmpty) return false;
+    final (menu, target) = _shown.removeLast();
+    // An entry may be removed only once: hideOverlay must not repeat it.
+    if (identical(menu.entry, target)) menu.entry = null;
+    target.remove();
+    return true;
+  }
+
+  /// A tap outside removes the entry without telling this object, but every
+  /// way of closing ends in unmounting it.
+  void _track(OverlayEntry target) {
+    _shown.add((this, target));
+    void onMountChange() {
+      if (target.mounted) return;
+      target.removeListener(onMountChange);
+      _forget(target);
+    }
+
+    target.addListener(onMountChange);
+  }
+
+  static void _forget(OverlayEntry? target) =>
+      _shown.removeWhere((shown) => identical(shown.$2, target));
+
   void hideOverlay() {
+    _forget(entry);
     entry?.remove();
     entry = null;
   }
@@ -81,6 +114,7 @@ class NsgDropdownMenu {
       },
     );
     entry = currentEntry;
+    _track(currentEntry);
     overlay.insert(currentEntry);
   }
 }
