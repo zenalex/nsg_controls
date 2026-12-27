@@ -37,8 +37,15 @@ class NsgErrorWidget {
   /// Тема сообщения при пересылке текста ошибки.
   static String textShareSubject = _defaultTextShareSubject;
 
-  /// Возвращает подписи к русским умолчаниям.
+  /// Заголовок и текст окна [showError] от приложения. `null` в ответе или
+  /// незаданное поле — прежнее окно: «ERROR код» и текст ошибки.
+  ///
+  /// Меняется только показ: сама ошибка с её кодом и текстом остаётся прежней.
+  static ({String title, String message})? Function(Exception ex)? errorTextResolver;
+
+  /// Возвращает подписи к русским умолчаниям и снимает [errorTextResolver].
   static void resetTexts() {
+    errorTextResolver = null;
     textCopy = _defaultTextCopy;
     textCopiedToClipboard = _defaultTextCopiedToClipboard;
     textShare = _defaultTextShare;
@@ -50,6 +57,12 @@ class NsgErrorWidget {
   }
 
   static Future showError(Exception ex, {bool showFullError = true}) async {
+    final custom = _resolveErrorText(ex);
+    if (custom != null) {
+      await _showError(custom.message, custom.title);
+      return;
+    }
+
     String message = ex.toString();
 
     String title = 'ERROR ';
@@ -66,6 +79,16 @@ class NsgErrorWidget {
       // текст, чтобы не терять диагностическую информацию (CORS, network и т.п.).
       var fallback = message.trim().isNotEmpty ? message : 'Empty message';
       await _showError(split.message ?? fallback, title);
+    }
+  }
+
+  /// Сбой подстановки не должен скрыть исходную ошибку — тогда окно прежнее.
+  static ({String title, String message})? _resolveErrorText(Exception ex) {
+    try {
+      return errorTextResolver?.call(ex);
+    } catch (e) {
+      debugPrint('NsgErrorWidget.errorTextResolver: $e');
+      return null;
     }
   }
 
