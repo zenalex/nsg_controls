@@ -375,7 +375,6 @@ class _DatePickerContentState extends State<DatePickerContent> {
     datepicker = NsgCupertinoDatePicker(
       lastDateTime: widget.lastDateTime,
       firstDateTime: widget.firstDateTime,
-      key: GlobalKey(),
       initialDateTime: _initialTime2,
       onDateTimeChanged: (DateTime value) {
         _initialTime2 = value;
@@ -416,14 +415,38 @@ class NsgCupertinoDatePicker extends StatefulWidget {
 }
 
 class NsgCupertinoDateState extends State<NsgCupertinoDatePicker> {
+  /// Дата, на которой барабан стоит сейчас.
+  late DateTime _wheelDate;
+
+  /// Меняется, только когда дату сменили снаружи: новый барабан встаёт на неё.
+  ///
+  /// Пересоздавать барабан в ответ на его же выбор нельзя: он ещё крутится.
+  /// Прокрутка обрывалась на соседнем дне, а `CupertinoPicker` читал
+  /// контроллер снятого списка и падал с `No element` (futbolista-tasks#4455).
+  int _wheel = 0;
+
   @override
   void initState() {
     widget.currentState = this;
+    _wheelDate = widget.initialDateTime;
     super.initState();
   }
 
+  @override
+  void didUpdateWidget(NsgCupertinoDatePicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    widget.currentState = this;
+    _followExternalDate();
+  }
+
   void externalSetState() {
-    setState(() {});
+    setState(_followExternalDate);
+  }
+
+  void _followExternalDate() {
+    if (DateUtils.isSameDay(_wheelDate, widget.initialDateTime)) return;
+    _wheelDate = widget.initialDateTime;
+    _wheel++;
   }
 
   @override
@@ -435,10 +458,13 @@ class NsgCupertinoDateState extends State<NsgCupertinoDatePicker> {
       child: CupertinoDatePicker(
         maximumDate: widget.lastDateTime ?? DateTime.now().add(const Duration(days: 365 * 2)),
         minimumDate: widget.firstDateTime ?? DateTime(0),
-        key: GlobalKey(),
+        key: ValueKey(_wheel),
         mode: CupertinoDatePickerMode.date,
         initialDateTime: widget.initialDateTime,
-        onDateTimeChanged: (d) => widget.onDateTimeChanged(d),
+        onDateTimeChanged: (d) {
+          _wheelDate = d;
+          widget.onDateTimeChanged(d);
+        },
         use24hFormat: true,
         minuteInterval: 1,
       ),
