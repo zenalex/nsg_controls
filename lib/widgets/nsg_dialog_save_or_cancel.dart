@@ -74,14 +74,9 @@ class NsgDialogSaveOrCancel {
         ),
         //dataController: controller,
         confirmText: tranControls.confirm,
-        onConfirm: () {
-          value = true;
-          if (context != null) {
-            Navigator.pop(context);
-          } else {
-            Get.back();
-          }
-        },
+        // Окно закрывает сам NsgPopUp (popOnConfirm). Второй pop здесь закрывал
+        // ещё и форму под ним: при отказе сохранения правки терялись.
+        onConfirm: () => value = true,
         onCancel: () {
           value = null;
           //19-06-2024 Зенков. Футболист, редактирование медиа - выход без сохранения приводил к выходу с экрана
