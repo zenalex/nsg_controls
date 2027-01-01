@@ -23,10 +23,8 @@ class NsgDropdownMenu {
   /// cannot see it: the host app asks here before popping a page.
   static bool closeTop() {
     if (_shown.isEmpty) return false;
-    final (menu, target) = _shown.removeLast();
-    // An entry may be removed only once: hideOverlay must not repeat it.
-    if (identical(menu.entry, target)) menu.entry = null;
-    target.remove();
+    final (menu, target) = _shown.last;
+    menu._close(target);
     return true;
   }
 
@@ -47,9 +45,16 @@ class NsgDropdownMenu {
       _shown.removeWhere((shown) => identical(shown.$2, target));
 
   void hideOverlay() {
-    _forget(entry);
-    entry?.remove();
-    entry = null;
+    final target = entry;
+    if (target != null) _close(target);
+  }
+
+  void _close(OverlayEntry target) {
+    final index = _shown.indexWhere((shown) => identical(shown.$2, target));
+    if (index < 0) return;
+    _shown.removeAt(index);
+    if (identical(entry, target)) entry = null;
+    target.remove();
   }
 
   void _dismissAfterBuild(OverlayEntry target) {
@@ -103,12 +108,13 @@ class NsgDropdownMenu {
         return NsgDropdownMenuOverlay(
           onSelect: (index, element) {
             onSelect(index, element);
-            hideOverlay();
+            _close(currentEntry);
           },
           listController: listController,
           offset: curOffset,
           widgetList: widgetList,
           entry: currentEntry,
+          onDismiss: () => _close(currentEntry),
           child: child,
         );
       },

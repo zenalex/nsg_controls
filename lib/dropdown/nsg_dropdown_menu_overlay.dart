@@ -10,6 +10,7 @@ import '../widgets/nsg_simple_progress_bar.dart';
 class NsgDropdownMenuOverlay extends StatefulWidget {
   final List<NsgDropdownMenuItem> Function() widgetList;
   final OverlayEntry? entry;
+  final VoidCallback? onDismiss;
   final Widget? child;
   final Offset offset;
   final NsgBaseController? listController;
@@ -18,6 +19,7 @@ class NsgDropdownMenuOverlay extends StatefulWidget {
   const NsgDropdownMenuOverlay({
     super.key,
     this.entry,
+    this.onDismiss,
     required this.widgetList,
     required this.offset,
     required this.onSelect,
@@ -47,6 +49,15 @@ class _NsgDropdownMenuOverlayState extends State<NsgDropdownMenuOverlay> {
     });
   }
 
+  void _dismiss() {
+    final onDismiss = widget.onDismiss;
+    if (onDismiss != null) {
+      onDismiss();
+    } else {
+      hideOverlay(entry: widget.entry);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return OpacityAnimation(
@@ -59,7 +70,7 @@ class _NsgDropdownMenuOverlayState extends State<NsgDropdownMenuOverlay> {
       onComplete: (AnimationController value) {
         animationIsGoing = false;
         if (opened) {
-          hideOverlay(entry: widget.entry);
+          _dismiss();
         } else {
           opened = true;
         }
@@ -69,7 +80,7 @@ class _NsgDropdownMenuOverlayState extends State<NsgDropdownMenuOverlay> {
           if (firstConstraints == null) {
             firstConstraints = constraints;
           } else if (firstConstraints != constraints) {
-            hideOverlay(entry: widget.entry);
+            _dismiss();
           }
           double offsetX = 0;
           double offsetY = 0;
@@ -207,7 +218,12 @@ Widget widgetOverlay({
   //.asGlass(tintColor: Colors.black, frosted: false)
 }
 
+final _dismissedEntries = Expando<bool>();
+
 void hideOverlay({required OverlayEntry? entry}) {
-  entry?.remove();
-  entry = null;
+  if (entry == null || !entry.mounted || _dismissedEntries[entry] == true) {
+    return;
+  }
+  _dismissedEntries[entry] = true;
+  entry.remove();
 }

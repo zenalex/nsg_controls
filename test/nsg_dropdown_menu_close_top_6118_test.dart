@@ -72,6 +72,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('resize dismisses an overlay only once', (tester) async {
+    await page(tester);
+    final menu = open('menu');
+    await tester.pumpAndSettle();
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.view.physicalSize = const Size(650, 400);
+    await tester.pumpAndSettle();
+    menu.hideOverlay();
+    expect(NsgDropdownMenu.closeTop(), isFalse);
+    expect(find.text('menu'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a menu closed by a tap outside is forgotten', (tester) async {
     await page(tester);
     open('menu');
